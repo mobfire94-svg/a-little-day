@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+<meta property="og:type" content="website"><meta property="og:title" content="A Little Day for Kira"><meta property="og:description" content="Маленькое зимнее приключение."><meta property="og:image" content="https://mobfire94-svg.github.io/a-little-day/preview.jpg">
+<meta name="theme-color" content="#27383c"><title>A Little Day for Kira</title>
+<style>*{box-sizing:border-box}html,body{margin:0;height:100%;background:#27383c;color:#f4e9cf}body{display:grid;place-items:center;font:17px/1.5 system-ui}main{max-width:27rem;padding:2rem}h1{font:italic 40px/1.05 Georgia,serif;margin:0}iframe{position:fixed;inset:0;width:100%;height:100%;height:100dvh;border:0;background:#27383c}</style></head>
+<body><main><h1>A Little Day for Kira</h1><p id="msg" role="status">Открываем игру…</p><noscript>Для игры нужен браузер с JavaScript.</noscript></main>
+<script>
+(async function(){
+ const status=document.getElementById('msg');
+ const secret=location.hash.slice(1);
+ if(!/^[A-Za-z0-9_-]{43}$/.test(secret)){status.textContent='Открой полную ссылку из личного сообщения.';return;}
+ try{
+  const keyBytes=Uint8Array.from(atob(secret.replace(/-/g,'+').replace(/_/g,'/')+'='),x=>x.charCodeAt(0));
+  const key=await crypto.subtle.importKey('raw',keyBytes,'AES-GCM',false,['decrypt']);
+  const response=await fetch('./day.bin',{credentials:'omit',referrerPolicy:'no-referrer'});
+  if(!response.ok)throw Error('download');
+  const data=new Uint8Array(await response.arrayBuffer());
+  const decoded=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.subarray(0,12)},key,data.subarray(12));
+  const html=await new Response(new Blob([decoded]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  const game=document.createElement('iframe');game.title='A Little Day for Kira';game.allow='autoplay; fullscreen';game.srcdoc=html;
+  document.body.replaceChildren(game);
+ }catch{status.textContent='Не получилось открыть игру. Проверь соединение и открой полную ссылку ещё раз.';}
+})();
+</script></body></html>
