@@ -6,6 +6,40 @@
 <style>*{box-sizing:border-box}html,body{margin:0;height:100%;background:#27383c;color:#f4e9cf}body{display:grid;place-items:center;font:17px/1.5 system-ui}main{max-width:27rem;padding:2rem}h1{font:italic 40px/1.05 Georgia,serif;margin:0}iframe{position:fixed;inset:0;width:100%;height:100%;height:100dvh;border:0;background:#27383c}</style></head>
 <body><main><h1>A Little Day for Kira</h1><p id="msg" role="status">Открываем игру…</p><noscript>Для игры нужен браузер с JavaScript.</noscript></main>
 <script>
+async function prepareMobileAudio(html) {
+  if ((window.AudioContext||window.webkitAudioContext) || !navigator.serviceWorker) return;
+  const sw=navigator.serviceWorker;
+  await sw.register('./audio-worker.js',{scope:'./',updateViaCache:'none'});
+  await sw.ready;
+  if (!sw.controller) await new Promise(resolve => {
+    sw.addEventListener('controllerchange',resolve,{once:true});
+    if (sw.controller) resolve();
+  });
+  const match=/<script>window\.KIRA_AUDIO\s*=\s*(\{[^<]+\});\s*<\/script>/.exec(html);
+  if(!match) throw Error('Audio bank');
+  const data=Object.values(JSON.parse(match[1]))[0];
+  const chunks=[],base64=data.slice(data.indexOf(',')+1);
+  for(let i=0;i<base64.length;i+=65536) {
+    const part=atob(base64.slice(i,i+65536));
+    chunks.push(Uint8Array.from(part,c=>c.charCodeAt(0)));
+  }
+  const blob=new Blob(chunks,{type:'audio/mpeg'});
+  const id=Array.from(crypto.getRandomValues(new Uint8Array(20)),v=>v.toString(16).padStart(2,'0')).join('');
+  sw.addEventListener('message',event=>{
+    if(event.data?.type==='restore-track' && event.data.id===id && event.ports.length)event.ports[0].postMessage(blob);
+  });
+  await new Promise((resolve,reject)=>{
+    const ch=new MessageChannel();
+    const timer=setTimeout(()=>{ch.port1.close();reject(Error('Audio prepare'));},3000);
+    ch.port1.onmessage=()=>{clearTimeout(timer);ch.port1.close();resolve();};
+    sw.controller.postMessage({type:'track',id,blob},[ch.port2]);
+  });
+  const player=document.createElement('audio');
+  player.preload='metadata';player.loop=true;
+  player.setAttribute('playsinline','');player.setAttribute('webkit-playsinline','');
+  player.src=new URL('private-audio/'+id+'.mp3',location.href).href;
+  window.KIRA_PAGE_AUDIO=player;
+}
 (async function(){
  const status=document.getElementById('msg');
  const secret=location.hash.slice(1);
@@ -13,11 +47,12 @@
  try{
   const keyBytes=Uint8Array.from(atob(secret.replace(/-/g,'+').replace(/_/g,'/')+'='),x=>x.charCodeAt(0));
   const key=await crypto.subtle.importKey('raw',keyBytes,'AES-GCM',false,['decrypt']);
-  const response=await fetch('./day.bin',{credentials:'omit',referrerPolicy:'no-referrer'});
+  const response=await fetch('./day.bin?v=mobile-audio-2',{credentials:'omit',referrerPolicy:'no-referrer'});
   if(!response.ok)throw Error('download');
   const data=new Uint8Array(await response.arrayBuffer());
   const decoded=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.subarray(0,12)},key,data.subarray(12));
   const html=await new Response(new Blob([decoded]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  await Promise.race([prepareMobileAudio(html),new Promise(resolve=>setTimeout(resolve,5000))]).catch(()=>{});
   const game=document.createElement('iframe');game.title='A Little Day for Kira';game.allow='autoplay; fullscreen';game.srcdoc=html;
   document.body.replaceChildren(game);
  }catch{status.textContent='Не получилось открыть игру. Проверь соединение и открой полную ссылку ещё раз.';}
